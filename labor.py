@@ -116,7 +116,7 @@ client = MetaculusClient()
 LOCK = threading.Lock()
 f = ApiFilter(allowed_statuses=["closed"], allowed_tournaments=["minibench"], group_question_mode="exclude")
 qs = asyncio.run(client.get_questions_matching_filter(f, num_questions=100, error_if_question_target_missed=False))
-FERTIG = [47319, 47320, 47321, 47322, 47323, 47324, 47325, 47326, 47327, 47328, 47329, 47333]
+FERTIG = [47319, 47320, 47321, 47322, 47323, 47324, 47325, 47326, 47327, 47328, 47329, 47330, 47331, 47332, 47333, 47334, 47335, 47336, 47337, 47338, 47339, 47340, 47341, 47342, 47343, 47344, 47345]
 qs = sorted((q for q in qs if q.id_of_question not in FERTIG), key=lambda q: q.id_of_question)
 out(gesamt=len(qs), kriterien=sum(bool(q.resolution_criteria) for q in qs))
 with ThreadPoolExecutor(3) as pool:
