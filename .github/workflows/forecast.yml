@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 55
     env:
       BOT_TOURNAMENTS: ${{ inputs.tournaments || vars.BOT_TOURNAMENTS }}
-      BOT_LIMIT: ${{ inputs.limit || '6' }}
+      BOT_LIMIT: ${{ inputs.limit || '15' }}
       METACULUS_TOKEN: ${{ secrets.PROGNOSEBOT }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDEAUTH }}
     steps:

@@ -1,6 +1,6 @@
 # Prognose-Bot
 
-Nimmt an den Bot-Turnieren von Metaculus teil. Stand 2026-12-23: gebaut und mit Attrappen getestet, noch nie mit echtem Claude-Zugang oder echtem Metaculus-Konto gelaufen.
+Nimmt an den Bot-Turnieren von Metaculus teil. Stand 2026-12-23: Probelauf in der Bot Testing Area mit echten Konten gelaufen, noch in keinem Turnier.
 
 - Test: `python -m pytest tests`
 - Probelauf ohne Senden: `python bot.py bot-testing-area --limit 2`
