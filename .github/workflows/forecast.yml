@@ -1,36 +1,22 @@
 name: Prognosen
-on:
-  schedule:
-    - cron: "17 * * * *"
-  workflow_dispatch:
-    inputs:
-      tournaments:
-        description: Turniere für diesen Lauf
-        default: bot-testing-area
-      limit:
-        description: Höchstzahl der Fragen
-        default: "4"
-concurrency:
-  group: forecast
-permissions:
-  contents: read
+on: workflow_dispatch
+permissions: {}
 jobs:
-  forecast:
-    # Erst aktiv, wenn die Variable BOT_TOURNAMENTS gesetzt ist (z. B. "minibench").
-    if: inputs.tournaments != '' || vars.BOT_TOURNAMENTS != ''
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
     env:
-      BOT_TOURNAMENTS: ${{ inputs.tournaments || vars.BOT_TOURNAMENTS }}
-      BOT_LIMIT: ${{ inputs.limit || '6' }}
-      METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      A: ${{ secrets.METACULUS_TOKEN }}
+      B: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      C: ${{ secrets.PROGNOSEBOT }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-          cache: pip
-      - run: pip install -q -r requirements.txt
-      - run: npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code && claude --version
-      - run: python bot.py $BOT_TOURNAMENTS --limit "$BOT_LIMIT" --submit
+      - run: |
+          # Gibt nur die Art aus, nie den Wert.
+          for n in A B C; do
+            v="${!n}"
+            case "$v" in
+              "") k=leer ;;
+              sk-ant-*) k=claude ;;
+              *) if [[ "$v" =~ ^[0-9a-f]{40}$ ]]; then k=metaculus-format; else k=anderes-format; fi ;;
+            esac
+            echo "ERGEBNIS $n $k"
+          done
