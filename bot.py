@@ -72,6 +72,7 @@ def ask_claude(
     except json.JSONDecodeError as error:
         raise ModelError(f"Keine lesbare Antwort: {done.stderr[-300:]}") from error
     result = answer.get("structured_output")
+    print("KOSTEN", model, effort, bool(tools), round(answer.get("total_cost_usd") or 0, 3), answer.get("num_turns"), flush=True)
     if answer.get("is_error") or not isinstance(result, dict):
         raise ModelError(f"Fehlerhafte Antwort: {str(answer.get('result'))[:300]}")
     return result
