@@ -150,8 +150,29 @@ def combine_options(runs: list[list[float]], options: list[str]) -> dict[str, fl
     return {option: mean / total for option, mean in zip(options, means)}
 
 
+def fit_to_range(values: list[float], question: NumericQuestion) -> list[float]:
+    """Holt Werte weit außerhalb des Fragebereichs an dessen Rand.
+
+    Ist die Grenze offen, bleiben sie knapp dahinter, sonst knapp davor. Ohne das lehnt die
+    Bibliothek Prognosen ab, die ganz außerhalb liegen. Die kleinen Abstände halten die Reihenfolge.
+    """
+    lower, upper, count = question.lower_bound, question.upper_bound, len(values)
+    width = upper - lower
+    zero = question.zero_point
+    # Bei logarithmischer Achse darf kein Wert den Nullpunkt der Skala erreichen.
+    below = 0.1 * width if zero is None or zero >= lower else 0.5 * (lower - zero)
+    above = 0.1 * width if zero is None or zero <= upper else 0.5 * (zero - upper)
+    fitted = []
+    for i, value in enumerate(values):
+        rank = i / count
+        low = lower - below * (1 - 0.1 * rank) if question.open_lower_bound else lower + 0.001 * width * rank
+        high = upper + above * (0.9 + 0.1 * rank) if question.open_upper_bound else upper - 0.001 * width * (1 - rank)
+        fitted.append(min(max(value, low), high))
+    return fitted
+
+
 def combine_numeric(runs: list[list[float]], question: NumericQuestion) -> list[float]:
-    medians = [statistics.median(column) for column in zip(*runs)]
+    medians = fit_to_range([statistics.median(column) for column in zip(*runs)], question)
     distribution = NumericDistribution.from_question(
         [Percentile(percentile=p, value=v) for p, v in zip(PERCENTILES, medians)], question
     )

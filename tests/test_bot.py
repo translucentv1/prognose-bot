@@ -75,6 +75,28 @@ def test_cdf_meets_metaculus_rules(question, size):
     assert all(b - a >= 5e-05 for a, b in zip(cdf, cdf[1:]))
 
 
+@pytest.mark.parametrize("cdf_size,bounds", [
+    (72, (0.095, 0.805)), (201, (0, 100)), (201, (1, 1000)),
+])
+@pytest.mark.parametrize("open_bounds", [True, False])
+@pytest.mark.parametrize("side", ["below", "above"])
+def test_forecast_outside_the_range(cdf_size, bounds, open_bounds, side):
+    lower, upper = bounds
+    question = NumericQuestion(
+        id_of_question=15, lower_bound=lower, upper_bound=upper, open_lower_bound=open_bounds,
+        open_upper_bound=open_bounds, zero_point=0 if lower == 1 else None, cdf_size=cdf_size, **BASE,
+    )
+    steps = range(1, 9)
+    values = [upper * (2 + i) for i in steps] if side == "above" else [-upper * (10 - i) for i in steps]
+    cdf = bot.combine_numeric([values] * 3, question)
+    assert len(cdf) == cdf_size
+    assert all(b - a >= 5e-05 for a, b in zip(cdf, cdf[1:]))
+    if open_bounds:
+        assert cdf[-1] < 0.1 if side == "above" else cdf[0] > 0.9
+    else:
+        assert cdf[0] == 0 and cdf[-1] == 1
+
+
 @pytest.mark.parametrize("question,answer", [
     (BINARY, {"probability_yes": 70}), (BINARY, {}),
     (CHOICE, {"probabilities": [0.5, 0.5]}), (CHOICE, {"probabilities": [1, 1, 1]}),
