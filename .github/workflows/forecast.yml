@@ -1,7 +1,9 @@
 name: Prognosen
 on:
   schedule:
-    - cron: "17 * * * *"
+    # Nur die MiniBench-Runde ab 28.12.2026 (UTC). duy hat genau eine Runde freigegeben.
+    - cron: "17,47 * 28-31 12 *"
+    - cron: "17,47 * 1-3 1 *"
   workflow_dispatch:
     inputs:
       tournaments:
@@ -16,16 +18,17 @@ permissions:
   contents: read
 jobs:
   forecast:
-    # Erst aktiv, wenn die Variable BOT_TOURNAMENTS gesetzt ist (z. B. "minibench").
-    if: inputs.tournaments != '' || vars.BOT_TOURNAMENTS != ''
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env:
-      BOT_TOURNAMENTS: ${{ inputs.tournaments || vars.BOT_TOURNAMENTS }}
+      BOT_TOURNAMENTS: ${{ inputs.tournaments || 'minibench' }}
       BOT_LIMIT: ${{ inputs.limit || '15' }}
       METACULUS_TOKEN: ${{ secrets.PROGNOSEBOT }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDEAUTH }}
     steps:
+      - name: Ende der freigegebenen Runde prüfen
+        if: github.event_name == 'schedule'
+        run: '[[ "$(date -u +%F)" < "2027-01-04" ]]'
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
