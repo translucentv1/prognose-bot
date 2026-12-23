@@ -2,6 +2,7 @@ import json
 import os
 import stat
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -18,19 +19,18 @@ CHOICE = MultipleChoiceQuestion(id_of_question=12, options=["A", "B", "C"], **BA
 BOUNDS = dict(lower_bound=0, upper_bound=100, open_lower_bound=False, open_upper_bound=True)
 NUMERIC = NumericQuestion(id_of_question=13, **BOUNDS, **BASE)
 DISCRETE = DiscreteQuestion(id_of_question=14, cdf_size=11, **{**BOUNDS, "upper_bound": 10}, **BASE)
+SPREAD = [1, 3, 5, 10, 20, 27, 33, 40, 46, 53, 62, 78, 90, 95, 99]
 ANSWERS = {
     11: {"probability_yes": 0.7}, 12: {"probabilities": [0.5, 0.5, 0.0]},
-    13: {"values": [5, 10, 20, 35, 45, 60, 80, 95]}, 14: {"values": [1, 2, 3, 4, 5, 6, 7, 8]},
+    13: {"values": SPREAD}, 14: {"probabilities": [0.0] * 4 + [0.6, 0.3] + [0.0] * 4 + [0.1]},
 }
 
 
 def fake_ask(question, answers=None):
-    queue = list(answers or [ANSWERS[question.id_of_question]] * bot.RUNS)
+    queue = list(answers or [ANSWERS[question.id_of_question]] * (bot.DRAFTS + 1))
 
-    def ask(prompt, schema, tools, timeout):
-        if tools:
-            return {"report": "facts"}
-        answer = queue.pop()
+    def ask(prompt, schema, timeout=0):
+        answer = queue.pop(0)
         if isinstance(answer, Exception):
             raise answer
         return {"reasoning": "because", **answer}
@@ -56,9 +56,11 @@ class FakeClient:
 
 
 def test_binary_is_combined_and_capped():
-    assert bot.combine_binary([0.7] * 5) == pytest.approx(0.7)
-    assert bot.combine_binary([1.0] * 5) == 0.98
-    assert bot.combine_binary([0.0] * 5) == 0.02
+    assert bot.combine_binary([0.7] * 3, [1, 1, 1]) == pytest.approx(0.7)
+    assert bot.combine_binary([0.2, 0.8], [1, 1]) == pytest.approx(0.5)
+    assert 0.5 < bot.combine_binary([0.2, 0.8], [1, 3]) < 0.8
+    assert bot.combine_binary([1.0], [1]) == 0.99
+    assert bot.combine_binary([0.0], [1]) == 0.01
 
 
 def test_options_sum_to_one_and_never_reach_zero():
@@ -88,7 +90,8 @@ def test_forecast_outside_the_range(cdf_size, bounds, open_bounds, side):
     )
     steps = range(1, 9)
     values = [upper * (2 + i) for i in steps] if side == "above" else [-upper * (10 - i) for i in steps]
-    cdf = bot.combine_numeric([values] * 3, question)
+    values += [values[-1]] * (len(bot.PERCENTILES) - len(values))
+    cdf = bot.combine_numeric([values] * 3, [1, 1, 1], question)
     assert len(cdf) == cdf_size
     assert all(b - a >= 5e-05 for a, b in zip(cdf, cdf[1:]))
     if open_bounds:
@@ -100,17 +103,71 @@ def test_forecast_outside_the_range(cdf_size, bounds, open_bounds, side):
 @pytest.mark.parametrize("question,answer", [
     (BINARY, {"probability_yes": 70}), (BINARY, {}),
     (CHOICE, {"probabilities": [0.5, 0.5]}), (CHOICE, {"probabilities": [1, 1, 1]}),
-    (NUMERIC, {"values": [8, 7, 6, 5, 4, 3, 2, 1]}), (NUMERIC, {"values": [1, 2]}),
+    (DISCRETE, {"probabilities": [1.0]}),
+    (NUMERIC, {"values": SPREAD[::-1]}), (NUMERIC, {"values": [1, 2]}),
 ])
 def test_bad_answers_are_rejected(question, answer):
     assert bot.read_run(question, answer) is None
 
 
-def test_two_failed_runs_are_tolerated_but_three_are_not():
+def test_discrete_outcomes_match_the_cdf():
+    half_open = DISCRETE.model_copy(update={"lower_bound": -0.5, "upper_bound": 9.5})
+    names = bot.outcomes(half_open)
+    assert names == [str(i) for i in range(10)] + ["above 9"]
+    probabilities = [0.0] * 4 + [0.6, 0.3] + [0.0] * 4 + [0.1]
+    cdf = bot.outcomes_to_cdf(probabilities, half_open)
+    assert cdf[4] == 0 and cdf[5] == pytest.approx(0.6) and cdf[-1] == pytest.approx(0.9)
+
+
+def test_both_sides_open_and_closed():
+    open_both = DISCRETE.model_copy(update={"open_lower_bound": True})
+    assert len(bot.outcomes(open_both)) == 12
+    cdf = bot.outcomes_to_cdf([0.1, *[0.08] * 10, 0.1], open_both)
+    assert cdf[0] == pytest.approx(0.1) and cdf[-1] == pytest.approx(0.9)
+    closed = DISCRETE.model_copy(update={"open_upper_bound": False})
+    assert bot.outcomes_to_cdf([0.1] * 10, closed)[-1] == 1.0
+
+
+def test_disagreement_widens_numeric_forecast():
+    low, high = [v / 2 for v in SPREAD], [50 + v / 2 for v in SPREAD]
+    agree = bot.combine_numeric([low, low], [1, 1], NUMERIC)
+    split = bot.combine_numeric([low, high], [1, 1], NUMERIC)
+    assert split[100] < agree[100] - 0.3
+
+
+def test_one_good_draft_is_enough_and_a_failed_review_is_tolerated():
     good, bad = ANSWERS[11], bot.ModelError("x")
-    bot.forecast(BINARY, fake_ask(BINARY, [good] * 3 + [bad] * 2))
+    result, _ = bot.forecast(BINARY, fake_ask(BINARY, [bad] * (bot.DRAFTS - 1) + [good, bad]))
+    assert result == pytest.approx(0.7)
     with pytest.raises(bot.ModelError):
-        bot.forecast(BINARY, fake_ask(BINARY, [good] * 2 + [bad] * 3))
+        bot.forecast(BINARY, fake_ask(BINARY, [bad] * bot.DRAFTS))
+
+
+def test_review_counts_as_much_as_all_drafts():
+    drafts, review = {"probabilities": [1.0, 0.0, 0.0]}, {"probabilities": [0.0, 1.0, 0.0]}
+    result, _ = bot.forecast(CHOICE, fake_ask(CHOICE, [drafts] * bot.DRAFTS + [review]))
+    assert result["A"] == pytest.approx(result["B"])
+
+
+def test_used_up_limit_ends_the_run():
+    client = FakeClient([BINARY, CHOICE, NUMERIC])
+    calls = []
+
+    def ask(prompt, schema, timeout=0):
+        calls.append(prompt)
+        raise bot.LimitError("limit")
+
+    assert bot.run(client, ["t"], 5, True, ask) == 1
+    assert len(calls) == bot.DRAFTS and client.sent == {}
+
+
+def test_long_open_questions_wait_for_their_last_day():
+    now = datetime.now(timezone.utc)
+    late = BINARY.model_copy(update={"id_of_question": 30, "close_time": now + timedelta(days=5)})
+    soon = BINARY.model_copy(update={"id_of_question": 31, "close_time": now + timedelta(hours=3)})
+    client = FakeClient([late, soon])
+    assert [q.id_of_question for q in bot.pending(client, ["t"])] == [31]
+    assert len(bot.pending(client, ["t"], any_time=True)) == 2
 
 
 def test_nothing_is_sent_without_submit():
@@ -145,10 +202,10 @@ def test_answered_questions_are_skipped_and_failures_do_not_stop_the_rest():
     broken = BINARY.model_copy(update={"id_of_question": 21, "question_text": "BROKEN"})
     client = FakeClient([done, broken, BINARY])
 
-    def ask(prompt, schema, tools, timeout):
+    def ask(prompt, schema, timeout=0):
         if "BROKEN" in prompt:
             raise bot.ModelError("x")
-        return {"report": "r", "reasoning": "r", "probability_yes": 0.4}
+        return {"reasoning": "r", "probability_yes": 0.4}
 
     assert bot.run(client, ["t"], 5, True, ask) == 1
     assert list(client.sent) == [11]
@@ -164,5 +221,5 @@ def test_claude_call_hides_secrets_and_reads_structured_output(tmp_path, monkeyp
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("METACULUS_TOKEN", "geheim")
-    answer = bot.ask_claude("hallo", {}, "", 20)
+    answer = bot.ask_claude("hallo", {}, 20)
     assert answer == {"token": None, "files": [], "prompt": "hallo"}

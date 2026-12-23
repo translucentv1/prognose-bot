@@ -3,7 +3,7 @@
 Nimmt an den Bot-Turnieren von Metaculus teil. Stand 2026-12-23: Probelauf in der Bot Testing Area mit echten Konten gelaufen, noch in keinem Turnier.
 
 - Test: `python -m pytest tests`
-- Probelauf ohne Senden: `python bot.py bot-testing-area --limit 2`
+- Probelauf ohne Senden: `python bot.py bot-testing-area --any-time --limit 2`
 - Senden nur mit `--submit`. Konto, Turniere und erstes Senden entscheidet duy.
 
 ## Regeln
@@ -18,4 +18,7 @@ Nimmt an den Bot-Turnieren von Metaculus teil. Stand 2026-12-23: Probelauf in de
 - Geheimnisse bei GitHub: `PROGNOSEBOT` (Metaculus-Schlüssel, von duy so benannt), `CLAUDEAUTH` (Claude-Zugang aus `claude setup-token`).
 - Verpasste Fragen kosten mehr als schwache Prognosen.
 - Private Repos haben begrenzte Gratis-Minuten. Verbrauch nach den ersten Tagen prüfen.
+- Je Frage drei unabhängige Agenten mit Websuche und ein Prüfer (zählt so viel wie alle drei zusammen). Grundlage: research-13 im Projektordner.
+- Gewertet wird der Stand am Ende der Frage. Fragen, die länger offen sind, beantwortet der Bot deshalb erst in den letzten 24 Stunden.
+- Ist das Kontingent des Abos leer, endet der Lauf und der nächste versucht es erneut.
 - Datumsfragen werden noch nicht unterstützt und nur gemeldet.
