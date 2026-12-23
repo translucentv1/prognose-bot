@@ -23,7 +23,7 @@ jobs:
     env:
       BOT_TOURNAMENTS: ${{ inputs.tournaments || vars.BOT_TOURNAMENTS }}
       BOT_LIMIT: ${{ inputs.limit || '6' }}
-      METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
+      METACULUS_TOKEN: ${{ secrets.PROGNOSEBOT }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
     steps:
       - uses: actions/checkout@v4
