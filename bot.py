@@ -275,8 +275,9 @@ def main() -> None:
     args = parser.parse_args()
     if not os.getenv("METACULUS_TOKEN"):
         sys.exit("METACULUS_TOKEN fehlt")
-    if os.getenv("GITHUB_ACTIONS") and not os.getenv("CLAUDE_CODE_OAUTH_TOKEN"):
-        sys.exit("CLAUDE_CODE_OAUTH_TOKEN fehlt")
+    claude_token = os.getenv("CLAUDE_CODE_OAUTH_TOKEN", "")
+    if os.getenv("GITHUB_ACTIONS") and not claude_token.startswith("sk-ant-oat"):
+        sys.exit("CLAUDE_CODE_OAUTH_TOKEN fehlt oder ist kein Schlüssel aus claude setup-token")
     sys.exit(1 if run(MetaculusClient(), args.tournaments, args.limit, args.submit) else 0)
 
 

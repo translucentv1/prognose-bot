@@ -24,7 +24,7 @@ jobs:
       BOT_TOURNAMENTS: ${{ inputs.tournaments || vars.BOT_TOURNAMENTS }}
       BOT_LIMIT: ${{ inputs.limit || '6' }}
       METACULUS_TOKEN: ${{ secrets.PROGNOSEBOT }}
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDEAUTH }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,8 +32,4 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: pip install -q -r requirements.txt
-      - run: |
-          python -c "
-          import bot, collections
-          qs = bot.pending(bot.MetaculusClient(), ['bot-testing-area'])
-          print('ERGEBNIS', len(qs), dict(collections.Counter(type(q).__name__ for q in qs)))"
+      - run: python pruefen.py
