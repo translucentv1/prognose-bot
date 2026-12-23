@@ -45,16 +45,20 @@ class ModelError(RuntimeError):
     pass
 
 
-def ask_claude(prompt: str, schema: dict, tools: str, timeout: int) -> dict:
+def ask_claude(
+    prompt: str, schema: dict, tools: str, timeout: int, model: str = MODEL, effort: str | None = None
+) -> dict:
     """Ruft Claude Code einmal auf. Das Modell sieht weder Schlüssel noch Projektdateien."""
     env = {k: v for k, v in os.environ.items() if k not in SECRETS}
     command = [
-        "claude", "-p", "--model", MODEL, "--output-format", "json",
+        "claude", "-p", "--model", model, "--output-format", "json",
         "--json-schema", json.dumps(schema), "--tools", tools,
         "--setting-sources", "", "--no-session-persistence",
     ]
     if tools:
         command += ["--allowedTools", tools]
+    if effort:
+        command += ["--effort", effort]
     with tempfile.TemporaryDirectory() as empty_dir:
         try:
             done = subprocess.run(

@@ -12,6 +12,9 @@ on:
       limit:
         description: Höchstzahl der Fragen
         default: "4"
+      shards:
+        description: Shards als JSON-Liste
+        default: "[0]"
 concurrency:
   group: forecast
 permissions:
@@ -19,7 +22,11 @@ permissions:
 jobs:
   forecast:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.shards) }}
     env:
       BOT_TOURNAMENTS: ${{ inputs.tournaments || 'minibench' }}
       BOT_LIMIT: ${{ inputs.limit || '15' }}
@@ -35,4 +42,5 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: pip install -q -r requirements.txt
-      - run: python pruefen.py
+      - run: npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code && claude --version
+      - run: python labor.py ${{ matrix.shard }} 3 "$BOT_LIMIT"
