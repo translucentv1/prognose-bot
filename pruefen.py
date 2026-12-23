@@ -1,16 +1,23 @@
-import collections, json, os, requests
+import io, json, os, time, zipfile, requests
 H = {"Authorization": "Token " + os.environ["METACULUS_TOKEN"]}
-def posts(**p):
-    r = requests.get("https://www.metaculus.com/api/posts/", headers=H, timeout=60, params={"limit": 100, **p})
-    return r.json().get("results", []) if r.ok else print("OUT fehler", r.status_code, r.text[:200]) or []
-for t in ("fall-futureeval-2026", "market-pulse-26q4", "minibench"):
-    for s in ("upcoming", "open", "closed", "resolved"):
-        p = posts(tournaments=t, statuses=s)
-        o = sorted(((x.get("question") or {}).get("open_time") or "") for x in p)
-        c = sorted(((x.get("question") or {}).get("scheduled_close_time") or "") for x in p)
-        print("OUT", t, s, len(p), o[-1:], c[-1:], collections.Counter((x.get("question") or {}).get("type") or "gruppe" for x in p))
-x = posts(tournaments="minibench", statuses="closed", with_cp="true")[0]
+def get(path, **p):
+    time.sleep(3)
+    return requests.get("https://www.metaculus.com/api/" + path, headers=H, timeout=60, params=p)
+r = get("posts/", tournaments="minibench", statuses="resolved,closed", with_cp="true", limit=3)
+print("OUT", r.status_code)
+x = r.json()["results"][0]; q = x["question"]
 print("OUT post", {k: (v if not isinstance(v, (dict, list)) else type(v).__name__) for k, v in x.items()})
-q = x["question"]
-print("OUT frage", {k: str(v)[:160] for k, v in q.items()})
-print("OUT agg", json.dumps(q.get("aggregations"))[:1200])
+print("OUT frage", {k: str(v)[:120] for k, v in q.items()})
+print("OUT agg", json.dumps(q.get("aggregations"))[:900])
+f = get("posts/", tournaments="fall-futureeval-2026", statuses="resolved", limit=1).json()["results"][0]
+print("OUT fall", f["id"], f["title"], f["question"]["resolution"])
+r = get(f"posts/{f['id']}/download-data/", include_bots="true", include_comments="true", include_scores="true", include_user_data="true", aggregation_methods="recency_weighted,unweighted")
+print("OUT dl", r.status_code, r.headers.get("content-type"), len(r.content), "" if r.ok else r.text[:300])
+if r.ok:
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    for n in z.namelist():
+        t = z.read(n).decode("utf8", "replace")
+        print("OUT datei", n, len(t), t[:700].replace("\n", " // "))
+r = get("leaderboards/project/33121/")
+print("OUT lb", r.status_code, r.text[:1500])
+r = get("users/me/"); print("OUT me", r.status_code, {k: v for k, v in r.json().items() if k in ("id", "is_bot", "api_access_tier", "is_staff")})
