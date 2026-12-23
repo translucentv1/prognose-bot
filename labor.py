@@ -1,7 +1,8 @@
 """Vergleicht Bot-Varianten an geschlossenen, noch nicht aufgelösten Fragen. Sendet nichts."""
-import asyncio, json, os, sys, time, traceback
+import asyncio, json, sys, threading, time, traceback
 from concurrent.futures import ThreadPoolExecutor
 import bot
+from forecasting_tools.data_models.questions import DiscreteQuestion
 from forecasting_tools.helpers.metaculus_client import ApiFilter, MetaculusClient
 
 shard, shards, limit = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
@@ -13,13 +14,35 @@ def out(**data):
     print("OUT " + json.dumps(data, ensure_ascii=False, default=str), flush=True)
 
 
+def outcomes(q):
+    """Einzelwerte einer Frage mit wenigen ganzzahligen Ergebnissen, sonst None."""
+    if not isinstance(q, DiscreteQuestion) or q.cdf_size > 41:
+        return None
+    n = q.cdf_size - 1
+    step = (q.upper_bound - q.lower_bound) / n
+    names = [f"{q.lower_bound + step * (i + 0.5):g}" for i in range(n)]
+    return (["below " + names[0]] if q.open_lower_bound else []) + names + (["above " + names[-1]] if q.open_upper_bound else [])
+
+
+def schema(q):
+    s = bot.forecast_schema(q)
+    if outcomes(q):
+        s["properties"]["probabilities"] = {"type": "array", "items": {"type": "number"}}
+        s["required"].append("probabilities")
+    return s
+
+
 def ask_for(q):
     if isinstance(q, bot.BinaryQuestion):
         return "probability_yes: probability between 0 and 1 that the question resolves Yes."
     if isinstance(q, bot.MultipleChoiceQuestion):
         return "probabilities: one probability per option, in the given order, summing to 1."
-    return (f"values: your value at each of these cumulative probabilities, increasing: {GRID}. "
+    text = (f"values: your value at each of these cumulative probabilities, increasing: {GRID}. "
             "Use the stated unit and write numbers in full.")
+    if outcomes(q):
+        text += (f" Also probabilities: one probability for each of these outcomes, in this order, "
+                 f"summing to 1: {json.dumps(outcomes(q))}.")
+    return text
 
 
 def agent_prompt(q):
@@ -58,7 +81,7 @@ def critic_prompt(q, drafts):
 def one(q, name, prompt, tools, model=bot.MODEL, effort=None, timeout=1200):
     start = time.time()
     try:
-        a = bot.ask_claude(prompt, bot.forecast_schema(q), tools, timeout, model, effort)
+        a = bot.ask_claude(prompt, schema(q) if not name.startswith('aktuell') else bot.forecast_schema(q), tools, timeout, model, effort)
         out(q=q.id_of_question, v=name, s=round(time.time() - start), a=a)
         return a
     except Exception as error:
@@ -67,9 +90,12 @@ def one(q, name, prompt, tools, model=bot.MODEL, effort=None, timeout=1200):
 
 def work(q):
     try:
+        with LOCK:
+            q = client.get_question_by_post_id(q.id_of_post)
         out(q=q.id_of_question, post=q.id_of_post, typ=type(q).__name__, titel=q.question_text,
             optionen=getattr(q, "options", None),
-            skala=[getattr(q, k, None) for k in ("lower_bound", "upper_bound", "open_lower_bound", "open_upper_bound", "zero_point", "cdf_size")],
+            skala=[getattr(q, k, None) for k in ("lower_bound", "upper_bound", "open_lower_bound", "open_upper_bound", "zero_point", "cdf_size", "nominal_lower_bound", "nominal_upper_bound")],
+            ergebnisse=outcomes(q), kriterien=(q.resolution_criteria or "")[:1500], einheit=getattr(q, "unit_of_measure", None),
             aufloesung=q.scheduled_resolution_time)
         with ThreadPoolExecutor(4) as pool:
             def current():
@@ -77,8 +103,7 @@ def work(q):
                 with ThreadPoolExecutor(5) as p:
                     list(p.map(lambda i: one(q, f"aktuell{i}", bot.forecast_prompt(q, rep), "", timeout=400), range(5)))
             jobs = [pool.submit(current)]
-            jobs += [pool.submit(one, q, f"opus{i}", agent_prompt(q), WEB, bot.MODEL, "high") for i in range(2)]
-            jobs += [pool.submit(one, q, "fable0", agent_prompt(q), WEB, "claude-fable-5-2", "high")]
+            jobs += [pool.submit(one, q, f"opus{i}", agent_prompt(q), WEB, bot.MODEL, "high") for i in range(3)]
             res = [j.result() for j in jobs]
         drafts = [r for r in res if r]
         if drafts:
@@ -88,6 +113,7 @@ def work(q):
 
 
 client = MetaculusClient()
+LOCK = threading.Lock()
 f = ApiFilter(allowed_statuses=["closed"], allowed_tournaments=["minibench"], group_question_mode="exclude")
 qs = asyncio.run(client.get_questions_matching_filter(f, num_questions=100, error_if_question_target_missed=False))
 qs = sorted(qs, key=lambda q: q.id_of_question)
