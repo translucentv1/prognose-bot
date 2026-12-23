@@ -13,7 +13,7 @@ Nimmt an den Bot-Turnieren von Metaculus teil. Stand 2026-12-23: gebaut und mit 
 - Einfach halten. Eine Änderung bleibt nur, wenn sie an aufgelösten Fragen messbar hilft.
 
 ## Betrieb
-- Die GitHub-Aktion läuft stündlich, aber erst, wenn die Variable `BOT_TOURNAMENTS` gesetzt ist. Geheimnisse: `METACULUS_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN` (aus `claude setup-token`).
+- Die GitHub-Aktion läuft stündlich, aber erst, wenn die Variable `BOT_TOURNAMENTS` gesetzt ist. Geheimnisse bei GitHub: `PROGNOSEBOT` (Metaculus-Schlüssel, von duy so benannt), `CLAUDE_CODE_OAUTH_TOKEN` (aus `claude setup-token`).
 - Fragen sind oft nur etwa drei Stunden offen. Verpasste Fragen kosten mehr als schwache Prognosen.
 - Private Repos haben begrenzte Gratis-Minuten. Verbrauch nach den ersten Tagen prüfen.
 - Datumsfragen werden noch nicht unterstützt und nur gemeldet.
