@@ -35,4 +35,5 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: pip install -q -r requirements.txt
+      - run: npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code && claude --version
       - run: python pruefen.py
