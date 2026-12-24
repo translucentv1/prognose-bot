@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
@@ -57,11 +58,35 @@ def model_error(message: str) -> ModelError:
     return (LimitError if "limit" in message.lower() else ModelError)(message)
 
 
+def read_stream(output: str) -> tuple[dict | None, Counter, int]:
+    """Liest die Schlussantwort und zählt gelungene und fehlgeschlagene Web-Zugriffe, ohne Inhalte zu zeigen."""
+    answer, names, opened, failed = None, {}, Counter(), 0
+    for line in output.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        if event.get("type") == "result":
+            answer = event
+        content = (event.get("message") or {}).get("content")
+        for block in content if isinstance(content, list) else []:
+            if block.get("type") == "tool_use":
+                names[block["id"]] = block["name"]
+            elif block.get("type") == "tool_result" and names.get(block["tool_use_id"]) in WEB_TOOLS.split(","):
+                if block.get("is_error"):
+                    failed += 1
+                else:
+                    opened[names[block["tool_use_id"]]] += 1
+    return answer, opened, failed
+
+
 def ask_claude(prompt: str, schema: dict, timeout: int = CALL_TIMEOUT) -> dict:
     """Ruft Claude Code einmal auf. Das Modell sieht weder Schlüssel noch Projektdateien."""
     env = {k: v for k, v in os.environ.items() if k not in SECRETS}
     command = [
-        "claude", "-p", "--model", MODEL, "--effort", EFFORT, "--output-format", "json",
+        "claude", "-p", "--model", MODEL, "--effort", EFFORT, "--output-format", "stream-json", "--verbose",
         "--json-schema", json.dumps(schema), "--tools", WEB_TOOLS, "--allowedTools", WEB_TOOLS,
         "--setting-sources", "", "--no-session-persistence",
     ]
@@ -73,11 +98,13 @@ def ask_claude(prompt: str, schema: dict, timeout: int = CALL_TIMEOUT) -> dict:
             )
         except subprocess.TimeoutExpired as error:
             raise ModelError(f"Zeitlimit von {timeout} s überschritten") from error
-    try:
-        answer = json.loads(done.stdout)
-    except json.JSONDecodeError as error:
-        raise model_error(f"Keine lesbare Antwort: {(done.stderr or done.stdout)[-300:]}") from error
+    answer, opened, failed = read_stream(done.stdout)
+    if answer is None:
+        raise model_error(f"Keine lesbare Antwort: {(done.stderr or done.stdout)[-300:]}")
     print(f"  Verbrauch: {answer.get('total_cost_usd') or 0:.2f} $ (zu API-Preisen)")
+    print(f"  Recherche: {opened['WebSearch']} Suchen, {opened['WebFetch']} Seiten gelesen, {failed} fehlgeschlagen")
+    if not opened.total():
+        print("  WARNUNG: Prognose ohne Recherche", file=sys.stderr)
     result = answer.get("structured_output")
     if answer.get("is_error") or not isinstance(result, dict):
         raise model_error(f"Fehlerhafte Antwort: {str(answer.get('result'))[:300]}")
