@@ -10,7 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import bot
 from forecasting_tools.data_models.questions import (
-    BinaryQuestion, DiscreteQuestion, MultipleChoiceQuestion, NumericQuestion,
+    BinaryQuestion, DateQuestion, DiscreteQuestion, MultipleChoiceQuestion, NumericQuestion,
 )
 
 BASE = dict(question_text="Q?", id_of_post=1, page_url="https://example.test/1")
@@ -296,3 +296,52 @@ def test_without_stay_there_is_one_check():
     calls = []
     assert bot.stay_and_run(lambda: calls.append(1) or 0, 0) == 0
     assert len(calls) == 1
+
+
+def date_question(**changes):
+    fields = dict(
+        lower_bound=datetime(2027, 1, 1), upper_bound=datetime(2028, 1, 1, tzinfo=timezone.utc),
+        open_lower_bound=False, open_upper_bound=True,
+    )
+    return DateQuestion(id_of_question=15, **{**fields, **changes}, **BASE)
+
+
+DAYS = [f"2027-{month:02}-01T00:00" for month in range(1, 13)]
+
+
+@pytest.mark.parametrize("values", [
+    DAYS + ["2028-06-01T00:00", "2029-01-01", "2030-01-01T00:00Z"],
+    ["2027-03-05"] * 15,
+    ["2030-01-01T00:00"] * 15,
+    ["2026-01-01T00:00"] * 15,
+])
+@pytest.mark.parametrize("bounds", [{}, {"open_lower_bound": True}, {"open_upper_bound": False}])
+def test_date_forecast_is_a_valid_cdf(values, bounds):
+    question = date_question(**bounds)
+    result, comment = bot.forecast(question, fake_ask(question, [{"values": values}]))
+    assert len(result) == question.cdf_size
+    assert all(0 <= a < b <= 1 for a, b in zip(result, result[1:]))
+    if not question.open_lower_bound:
+        assert result[0] == 0
+    if not question.open_upper_bound:
+        assert result[-1] == 1
+    assert "50%: 20" in comment
+
+
+def test_date_that_may_never_come_leaves_room_after_the_range():
+    question = date_question()
+    values = DAYS[:8] + [f"20{year}-01-01T00:00" for year in range(30, 37)]
+    result, _ = bot.forecast(question, fake_ask(question, [{"values": values}]))
+    assert 0.5 <= result[-1] <= 0.62
+
+
+@pytest.mark.parametrize("values", [["bald"] * 15, DAYS, DAYS[::-1] + ["2020-01-01"] * 3])
+def test_bad_dates_are_rejected(values):
+    assert bot.read_run(date_question(), {"values": values}) is None
+
+
+def test_date_prompt_asks_for_dates():
+    question = date_question()
+    assert bot.forecast_schema(question)["properties"]["values"]["items"] == {"type": "string"}
+    assert "2027-01-01 to 2028-01-01" in bot.draft_prompt(question)
+    assert question in bot.pending(FakeClient([question]), ["x"], any_time=True)

@@ -18,10 +18,12 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 from forecasting_tools.data_models.numeric_report import NumericDistribution, Percentile
 from forecasting_tools.data_models.questions import (
     BinaryQuestion,
+    DateQuestion,
     DiscreteQuestion,
     MetaculusQuestion,
     MultipleChoiceQuestion,
@@ -102,6 +104,12 @@ def describe(question: MetaculusQuestion) -> str:
             f"Outcomes below the range possible: {question.open_lower_bound}. "
             f"Outcomes above the range possible: {question.open_upper_bound}."
         )
+    if isinstance(question, DateQuestion):
+        parts.append(
+            f"Displayed range: {_aware(question.lower_bound):%Y-%m-%d} to {_aware(question.upper_bound):%Y-%m-%d}. "
+            f"Dates before the range possible: {question.open_lower_bound}. "
+            f"Dates after the range, or never, possible: {question.open_upper_bound}."
+        )
     return "\n".join(parts)
 
 
@@ -125,6 +133,8 @@ def forecast_schema(question: MetaculusQuestion) -> dict:
         value = {"probability_yes": {"type": "number"}}
     elif outcomes(question):
         value = {"probabilities": numbers}
+    elif isinstance(question, DateQuestion):
+        value = {"values": {"type": "array", "items": {"type": "string"}}}
     else:
         value = {"values": numbers}
     properties = {"reasoning": {"type": "string"}, **value}
@@ -138,6 +148,12 @@ def requested_answer(question: MetaculusQuestion) -> str:
         return (
             "probabilities: one probability for each of these outcomes, in this order, summing "
             f"to 1: {json.dumps(names, ensure_ascii=False)}."
+        )
+    if isinstance(question, DateQuestion):
+        return (
+            "values: your date at each of these cumulative probabilities, never decreasing: "
+            f"{PERCENTILES}. Write each as YYYY-MM-DDTHH:MM in UTC. If the event may come only after "
+            "the displayed range or never, give that share of the percentiles a date after the range."
         )
     return (
         "values: your value at each of these cumulative probabilities, increasing: "
@@ -237,7 +253,24 @@ def fit_to_range(values: list[float], question: NumericQuestion) -> list[float]:
     return fitted
 
 
-def values_to_cdf(values: list[float], question: NumericQuestion) -> list[float]:
+def date_as_number(text: str) -> float:
+    return _aware(datetime.fromisoformat(text)).timestamp()
+
+
+def number_line(question: NumericQuestion | DateQuestion):
+    """Datumsfragen rechnen mit Sekunden, danach laufen sie wie jede andere Zahlenfrage."""
+    if not isinstance(question, DateQuestion):
+        return question
+    fields = ("open_lower_bound", "open_upper_bound", "zero_point", "cdf_size")
+    return SimpleNamespace(
+        lower_bound=_aware(question.lower_bound).timestamp(),
+        upper_bound=_aware(question.upper_bound).timestamp(),
+        **{name: getattr(question, name) for name in fields},
+    )
+
+
+def values_to_cdf(values: list[float], question: NumericQuestion | DateQuestion) -> list[float]:
+    question = number_line(question)
     distribution = NumericDistribution.from_question(
         [Percentile(percentile=p, value=v) for p, v in zip(PERCENTILES, fit_to_range(values, question))],
         question,
@@ -261,7 +294,8 @@ def read_run(question: MetaculusQuestion, answer: dict):
             total = sum(values)
             valid = len(values) == len(names) and min(values) >= 0
             return [v / total for v in values] if valid and 0.9 <= total <= 1.1 else None
-        values = [float(v) for v in answer["values"]]
+        number = date_as_number if isinstance(question, DateQuestion) else float
+        values = [number(v) for v in answer["values"]]
         valid = len(values) == len(PERCENTILES) and values == sorted(values)
         return values if valid and all(map(math.isfinite, values)) else None
     except (KeyError, TypeError, ValueError):
@@ -310,7 +344,11 @@ def forecast(question: MetaculusQuestion, ask=ask_claude):
     else:
         result = combine_numeric(values, weights, question)
         middle = [statistics.fmean(column, weights) for column in zip(*values)]
-        summary = ", ".join(f"{p:.0%}: {v:g}" for p, v in zip(PERCENTILES, middle))
+        if isinstance(question, DateQuestion):
+            middle = [f"{datetime.fromtimestamp(v, timezone.utc):%Y-%m-%d}" for v in middle]
+        else:
+            middle = [f"{v:g}" for v in middle]
+        summary = ", ".join(f"{p:.0%}: {v}" for p, v in zip(PERCENTILES, middle))
     reasons = "\n\n".join(f"Forecaster {i}: {answer['reasoning']}" for i, (_, answer) in enumerate(runs, 1))
     return result, f"Forecast: {summary}\n\n{reasons}"[:20000]
 
@@ -336,7 +374,7 @@ def submit(client, question: MetaculusQuestion, result, comment: str) -> None:
 
 def pending(client, tournaments: list[str], any_time: bool = False) -> list[MetaculusQuestion]:
     now = datetime.now(timezone.utc)
-    supported = (BinaryQuestion, MultipleChoiceQuestion, NumericQuestion)
+    supported = (BinaryQuestion, MultipleChoiceQuestion, NumericQuestion, DateQuestion)
     found = {}
     for tournament in tournaments:
         for question in client.get_all_open_questions_from_tournament(tournament):
