@@ -37,6 +37,11 @@ def fake_ask(question, answers=None):
     return ask
 
 
+@pytest.fixture
+def three_drafts(monkeypatch):
+    monkeypatch.setattr(bot, "DRAFTS", 3)
+
+
 class FakeClient:
     def __init__(self, questions):
         self.questions, self.sent, self.comments = questions, {}, []
@@ -135,7 +140,18 @@ def test_disagreement_widens_numeric_forecast():
     assert split[100] < agree[100] - 0.3
 
 
-def test_one_good_draft_is_enough_and_a_failed_review_is_tolerated():
+def test_one_agent_per_question_by_default():
+    calls = []
+
+    def ask(prompt, schema, timeout=0):
+        calls.append(prompt)
+        return {"reasoning": "r", "probability_yes": 0.4}
+
+    bot.forecast(BINARY, ask)
+    assert len(calls) == 1
+
+
+def test_one_good_draft_is_enough_and_a_failed_review_is_tolerated(three_drafts):
     good, bad = ANSWERS[11], bot.ModelError("x")
     result, _ = bot.forecast(BINARY, fake_ask(BINARY, [bad] * (bot.DRAFTS - 1) + [good, bad]))
     assert result == pytest.approx(0.7)
@@ -143,7 +159,7 @@ def test_one_good_draft_is_enough_and_a_failed_review_is_tolerated():
         bot.forecast(BINARY, fake_ask(BINARY, [bad] * bot.DRAFTS))
 
 
-def test_review_counts_as_much_as_all_drafts():
+def test_review_counts_as_much_as_all_drafts(three_drafts):
     drafts, review = {"probabilities": [1.0, 0.0, 0.0]}, {"probabilities": [0.0, 1.0, 0.0]}
     result, _ = bot.forecast(CHOICE, fake_ask(CHOICE, [drafts] * bot.DRAFTS + [review]))
     assert result["A"] == pytest.approx(result["B"])
