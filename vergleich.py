@@ -49,6 +49,15 @@ def eine(f):
         return a
 
     prompt = bot.draft_prompt(q)
+    if MODUS == "tief":  # nur ein Durchgang mit mehr Denkaufwand
+        ruf("tief0", prompt, "xhigh")
+        return
+    if MODUS == "b":  # drei normale und ein tiefer Durchgang
+        with ThreadPoolExecutor(4) as pool:
+            for i in range(3):
+                pool.submit(ruf, f"opus{i}", prompt, "high")
+            pool.submit(ruf, "tief0", prompt, "xhigh")
+        return
     with ThreadPoolExecutor(4) as pool:
         jobs = [pool.submit(ruf, f"opus{i}", prompt, "high") for i in range(3)] + [pool.submit(ruf, "mittel0", prompt, "medium")]
         drei = [j.result() for j in jobs][:3]
@@ -56,7 +65,7 @@ def eine(f):
         ruf("kritiker", bot.review_prompt(q, drei), "high")
 
 
-wahl = sys.argv[1]
+wahl, _, MODUS = sys.argv[1].partition(":")
 liste = [f for f in FRAGEN if f[1] == wahl or str(f[0]) in wahl.split(",")]
-with ThreadPoolExecutor(3) as pool:
+with ThreadPoolExecutor(9 if MODUS == "tief" else 3) as pool:
     list(pool.map(eine, liste))
