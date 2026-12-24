@@ -13,7 +13,7 @@ Nimmt an den Bot-Turnieren von Metaculus teil. Stand 2026-12-23: Probelauf in de
 - Einfach halten. Eine Änderung bleibt nur, wenn sie an aufgelösten Fragen messbar hilft.
 
 ## Betrieb
-- Freigegeben von duy: die MiniBench-Runde ab 28.12.2026 und die ganze FutureEval-Frühjahrssaison ab 25.01.2027. Eingeplant ist bisher nur die MiniBench-Runde, der Workflow hat dafür Startzeiten vom 28.12. bis 03.01. Weitere Turniere (zum Beispiel Market Pulse) entscheidet duy.
+- Freigegeben von duy: MiniBench-Runde ab 28.12.2026; MiniBench-Runde ab etwa 11.01.2027, wenn die erste genug vom Wochenlimit übrig lässt, sonst vorher fragen; FutureEval-Frühjahrssaison ab 25.01.2027. Jede weitere Runde entscheidet duy. Die Startzeiten im Workflow gelten nur für die erste Runde.
 - Auf geplante Starts bei GitHub ist kein Verlass: Am 24.12. lief in über sieben Stunden keiner (`cron-messung.yml` misst weiter und wird danach gelöscht). Deshalb startet jeder Lauf mit `chain_until` seinen Nachfolger, `stay` ist die Wartezeit je Lauf in Minuten. Das Repo ist seit 24.12. öffentlich, privat würden die Gratis-Minuten nicht reichen. Also nichts Privates in Code, Commits oder Protokolle.
 - MiniBench: rund 60 Fragen, die alle in den ersten drei Tagen erscheinen und je 180 Minuten offen sind (Runde vom 14.12.2026).
 - Alle Pakete stehen mit Version und Prüfsumme in `requirements.txt`, weil litellm 1.107.0 am 21.10.2026 mit Schadcode auf PyPI lag. Ändern nur in `requirements.in`, dann `uv pip compile requirements.in --python-version 3.13 --python-platform linux --generate-hashes -o requirements.txt`. Die Schlüssel sieht nur der Schritt mit `bot.py`.
