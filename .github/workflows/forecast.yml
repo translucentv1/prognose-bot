@@ -51,4 +51,4 @@ jobs:
           cache: pip
       - run: pip install -q -r requirements.txt
       - run: npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.1.358 && claude --version
-      - run: timeout "$((BOT_STAY + 50))m" python bot.py $BOT_TOURNAMENTS --limit "$BOT_LIMIT" --stay "$BOT_STAY" --submit
+      - run: python probe.py
