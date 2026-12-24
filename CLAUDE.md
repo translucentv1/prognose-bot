@@ -18,7 +18,7 @@ Nimmt an den Bot-Turnieren von Metaculus teil. Stand 2026-12-23: Probelauf in de
 - Geheimnisse bei GitHub: `PROGNOSEBOT` (Metaculus-Schlüssel, von duy so benannt), `CLAUDEAUTH` (Claude-Zugang aus `claude setup-token`).
 - Verpasste Fragen kosten mehr als schwache Prognosen.
 - Private Repos haben begrenzte Gratis-Minuten. Verbrauch nach den ersten Tagen prüfen.
-- Je Frage ein Agent mit Websuche (Entscheidung von duy, um Kontingent zu sparen). `BOT_DRAFTS=3` schaltet drei Agenten und einen Prüfer ein, kostet aber rund das Vierfache. Grundlage: research-16 im Projektordner.
+- Je Frage ein Agent mit Websuche (Vorgabe seit 24.12.: Kontingent sparen). `BOT_DRAFTS=3` schaltet drei Agenten und einen Prüfer ein, kostet aber rund das Vierfache. Grundlage: research-16 im Projektordner.
 - Alle Arbeiten am Projekt teilen sich ein Fünf-Stunden-Limit. Vergleichsläufe vorher ausrechnen und nur in kleinen Teilen starten. Der Verbrauch steht im Protokoll jedes Laufs.
 - Gewertet wird der Stand am Ende der Frage. Fragen, die länger offen sind, beantwortet der Bot deshalb erst in den letzten 24 Stunden.
 - Ist das Kontingent des Abos leer, endet der Lauf und der nächste versucht es erneut.
