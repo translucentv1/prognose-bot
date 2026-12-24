@@ -38,6 +38,9 @@ PERCENTILES = [0.01, 0.025, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0
 MAX_OUTCOMES = 41
 # Gewertet wird die Prognose, die am Ende der Frage steht. Lange offene Fragen warten deshalb.
 FORECAST_WINDOW = timedelta(hours=24)
+# GitHub bricht einen Lauf nach 55 Minuten ab. Danach beginnt deshalb keine neue Frage mehr.
+CALL_TIMEOUT = 480
+START_BUDGET = 35 * 60
 SECRETS = ("METACULUS_TOKEN", "GITHUB_TOKEN", "GH_TOKEN")
 
 class ModelError(RuntimeError):
@@ -48,7 +51,11 @@ class LimitError(ModelError):
     """Das Kontingent des Abos ist aufgebraucht. Weitere Versuche im selben Lauf sind sinnlos."""
 
 
-def ask_claude(prompt: str, schema: dict, timeout: int = 1200) -> dict:
+def model_error(message: str) -> ModelError:
+    return (LimitError if "limit" in message.lower() else ModelError)(message)
+
+
+def ask_claude(prompt: str, schema: dict, timeout: int = CALL_TIMEOUT) -> dict:
     """Ruft Claude Code einmal auf. Das Modell sieht weder Schlüssel noch Projektdateien."""
     env = {k: v for k, v in os.environ.items() if k not in SECRETS}
     command = [
@@ -67,12 +74,11 @@ def ask_claude(prompt: str, schema: dict, timeout: int = 1200) -> dict:
     try:
         answer = json.loads(done.stdout)
     except json.JSONDecodeError as error:
-        raise ModelError(f"Keine lesbare Antwort: {done.stderr[-300:]}") from error
+        raise model_error(f"Keine lesbare Antwort: {(done.stderr or done.stdout)[-300:]}") from error
     print(f"  Verbrauch: {answer.get('total_cost_usd') or 0:.2f} $ (zu API-Preisen)")
     result = answer.get("structured_output")
     if answer.get("is_error") or not isinstance(result, dict):
-        message = str(answer.get("result"))[:300]
-        raise (LimitError if "limit" in message else ModelError)(f"Fehlerhafte Antwort: {message}")
+        raise model_error(f"Fehlerhafte Antwort: {str(answer.get('result'))[:300]}")
     return result
 
 
@@ -201,7 +207,7 @@ def outcomes_to_cdf(probabilities: list[float], question: DiscreteQuestion) -> l
 
 
 def fit_to_range(values: list[float], question: NumericQuestion) -> list[float]:
-    """Holt Werte weit außerhalb des Fragebereichs an dessen Rand.
+    """Holt Werte außerhalb des Fragebereichs an dessen Rand, alle anderen bleiben unverändert.
 
     Ist die Grenze offen, bleiben sie knapp dahinter, sonst knapp davor. Ohne das lehnt die
     Bibliothek Prognosen ab, die ganz außerhalb liegen. Die kleinen Abstände halten die Reihenfolge.
@@ -212,12 +218,20 @@ def fit_to_range(values: list[float], question: NumericQuestion) -> list[float]:
     # Bei logarithmischer Achse darf kein Wert den Nullpunkt der Skala erreichen.
     below = 0.1 * width if zero is None or zero >= lower else 0.5 * (lower - zero)
     above = 0.1 * width if zero is None or zero <= upper else 0.5 * (zero - upper)
+    inside = [v for v in values if lower < v < upper]
+    # Verschobene Werte dürfen die gültigen nicht überholen.
+    low_gap = min([0.001 * width] + [v - lower for v in inside[:1]])
+    high_gap = min([0.001 * width] + [upper - v for v in inside[-1:]])
     fitted = []
     for i, value in enumerate(values):
         rank = i / count
-        low = lower - below * (1 - 0.1 * rank) if question.open_lower_bound else lower + 0.001 * width * rank
-        high = upper + above * (0.9 + 0.1 * rank) if question.open_upper_bound else upper - 0.001 * width * (1 - rank)
-        fitted.append(min(max(value, low), high))
+        if value <= lower:
+            edge = lower - below * (1 - 0.1 * rank)
+            value = max(value, edge) if question.open_lower_bound else lower + low_gap * rank
+        elif value >= upper:
+            edge = upper + above * (0.9 + 0.1 * rank)
+            value = min(value, edge) if question.open_upper_bound else upper - high_gap * (1 - rank)
+        fitted.append(value)
     return fitted
 
 
@@ -308,7 +322,7 @@ def submit(client, question: MetaculusQuestion, result, comment: str) -> None:
         client.post_numeric_question_prediction(question.id_of_question, result)
     # Die Regeln verlangen eine Begründung zu jeder Prognose. Später käme sie nicht mehr nach,
     # weil bereits beantwortete Fragen übersprungen werden.
-    for wait in (5, 20, None):
+    for wait in (5, 20, 60, 180, None):
         try:
             client.post_question_comment(question.id_of_post, comment)
             return
@@ -347,7 +361,11 @@ def run(
     questions = pending(client, tournaments, any_time)
     print(f"{len(questions)} offene Fragen ohne Prognose, höchstens {limit} in diesem Lauf")
     failures = 0
+    start = time.monotonic()
     for question in questions[:limit]:
+        if time.monotonic() - start > START_BUDGET:
+            print("  Zeit fast abgelaufen, der nächste Lauf macht weiter")
+            break
         try:
             result, comment = forecast(question, ask)
             if send:
