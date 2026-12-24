@@ -30,8 +30,6 @@ jobs:
     env:
       BOT_TOURNAMENTS: ${{ inputs.tournaments || 'minibench' }}
       BOT_LIMIT: ${{ inputs.limit || '15' }}
-      METACULUS_TOKEN: ${{ secrets.PROGNOSEBOT }}
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDEAUTH }}
     steps:
       - name: Ende der freigegebenen Runde prüfen
         if: github.event_name == 'schedule'
@@ -53,9 +51,14 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-      - run: pip install -q -r requirements.txt
+      - run: pip install -q --require-hashes -r requirements.txt
       - run: npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.1.358 && claude --version
-      - run: timeout "$((BOT_STAY + 50))m" python bot.py $BOT_TOURNAMENTS --limit "$BOT_LIMIT" --stay "$BOT_STAY" --submit
+      # Die Schlüssel sieht nur dieser Schritt, nicht die Installation fremder Pakete.
+      - name: Prognosen
+        env:
+          METACULUS_TOKEN: ${{ secrets.PROGNOSEBOT }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDEAUTH }}
+        run: timeout "$((BOT_STAY + 50))m" python bot.py $BOT_TOURNAMENTS --limit "$BOT_LIMIT" --stay "$BOT_STAY" --submit
       # GitHub hat geplante Starts in diesem Repo stundenlang nicht ausgeführt, deshalb die eigene Kette.
       # Einen Lauf von Hand abbrechen beendet sie. Nach einem Fehler wartet sie, statt sofort neu zu starten.
       - name: Nachfolger starten
