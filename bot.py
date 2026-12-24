@@ -38,9 +38,11 @@ PERCENTILES = [0.01, 0.025, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0
 MAX_OUTCOMES = 41
 # Gewertet wird die Prognose, die am Ende der Frage steht. Lange offene Fragen warten deshalb.
 FORECAST_WINDOW = timedelta(hours=24)
-# GitHub bricht einen Lauf nach 55 Minuten ab. Danach beginnt deshalb keine neue Frage mehr.
+# Der Workflow beendet einen Durchgang spätestens nach 50 Minuten. Danach beginnt deshalb keine neue Frage mehr.
 CALL_TIMEOUT = 480
 START_BUDGET = 35 * 60
+# GitHub startet geplante Läufe unzuverlässig. Mit --stay bleibt ein Lauf wach und sieht so oft nach.
+POLL = 10 * 60
 SECRETS = ("METACULUS_TOKEN", "GITHUB_TOKEN", "GH_TOKEN")
 
 class ModelError(RuntimeError):
@@ -380,19 +382,38 @@ def run(
     return failures
 
 
+def stay_and_run(check, stay: float) -> int:
+    """Wiederholt check() alle POLL Sekunden, bis stay Sekunden um sind. Gibt die Fehlerzahl zurück."""
+    failures = 0
+    end = time.monotonic() + stay
+    while True:
+        try:
+            failures += check()
+        except Exception as error:  # Ein Aussetzer von Metaculus darf die Wartezeit nicht beenden.
+            failures += 1
+            print(f"  FEHLER beim Abrufen: {error}", file=sys.stderr)
+        if time.monotonic() + POLL > end:
+            return failures
+        time.sleep(POLL)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("tournaments", nargs="+", help="Kürzel oder Nummern der Turniere")
     parser.add_argument("--limit", type=int, default=6)
     parser.add_argument("--submit", action="store_true", help="Prognosen wirklich senden")
     parser.add_argument("--any-time", action="store_true", help="auch Fragen, die noch lange offen sind")
+    parser.add_argument("--stay", type=float, default=0, help="Minuten, die der Lauf auf neue Fragen wartet")
     args = parser.parse_args()
     if not os.getenv("METACULUS_TOKEN"):
         sys.exit("METACULUS_TOKEN fehlt")
     claude_token = os.getenv("CLAUDE_CODE_OAUTH_TOKEN", "")
     if os.getenv("GITHUB_ACTIONS") and not claude_token.startswith("sk-ant-oat"):
         sys.exit("CLAUDE_CODE_OAUTH_TOKEN fehlt oder ist kein Schlüssel aus claude setup-token")
-    failures = run(MetaculusClient(), args.tournaments, args.limit, args.submit, any_time=args.any_time)
+    client = MetaculusClient()
+    failures = stay_and_run(
+        lambda: run(client, args.tournaments, args.limit, args.submit, any_time=args.any_time), args.stay * 60
+    )
     sys.exit(1 if failures else 0)
 
 

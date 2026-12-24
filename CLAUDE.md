@@ -14,6 +14,7 @@ Nimmt an den Bot-Turnieren von Metaculus teil. Stand 2026-12-23: Probelauf in de
 
 ## Betrieb
 - Freigegeben ist nur die MiniBench-Runde ab 28.12.2026. Die Aktion läuft vom 28.12. bis 03.01. alle 20 Minuten (GitHub lässt geplante Läufe manchmal aus) und stoppt dann von selbst. Weitere Turniere entscheidet duy.
+- Geplante Läufe kommen bei GitHub oft viel seltener als eingestellt. Ein anderer Teilnehmer maß 2,3 Stunden statt 20 Minuten, das würde nach eigener Simulation rund ein Viertel der Fragen kosten. `cron-messung.yml` misst es für unser Repo bis 25.12. und wird danach gelöscht. Ist das Repo öffentlich, wartet jeder geplante Lauf 270 Minuten auf neue Fragen (`--stay`), das schließt die Lücken. Privat reichen die Gratis-Minuten dafür nicht. Öffentlich stellen entscheidet duy.
 - MiniBench: rund 60 Fragen, die alle in den ersten drei Tagen erscheinen und je 180 Minuten offen sind (Runde vom 14.12.2026).
 - Geheimnisse bei GitHub: `PROGNOSEBOT` (Metaculus-Schlüssel, von duy so benannt), `CLAUDEAUTH` (Claude-Zugang aus `claude setup-token`).
 - Verpasste Fragen kosten mehr als schwache Prognosen.

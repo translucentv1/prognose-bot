@@ -12,6 +12,9 @@ on:
       limit:
         description: Höchstzahl der Fragen
         default: "4"
+      stay:
+        description: Minuten, die der Lauf auf neue Fragen wartet
+        default: "0"
 concurrency:
   group: forecast
 permissions:
@@ -19,7 +22,7 @@ permissions:
 jobs:
   forecast:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 340
     env:
       BOT_TOURNAMENTS: ${{ inputs.tournaments || 'minibench' }}
       BOT_LIMIT: ${{ inputs.limit || '15' }}
@@ -29,11 +32,23 @@ jobs:
       - name: Ende der freigegebenen Runde prüfen
         if: github.event_name == 'schedule'
         run: '[[ "$(date -u +%F)" < "2027-01-04" ]]'
+      # Private Repos haben nur rund 2.000 Gratis-Minuten im Monat, öffentliche unbegrenzt. Nur dort
+      # wartet ein geplanter Lauf viereinhalb Stunden auf neue Fragen, sonst sieht er einmal nach.
+      - name: Wartezeit festlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAY: ${{ inputs.stay }}
+        run: |
+          if [[ -z "$STAY" ]]; then
+            private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private || echo true)
+            [[ "$private" == "false" ]] && STAY=270 || STAY=0
+          fi
+          echo "BOT_STAY=$STAY" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
           cache: pip
       - run: pip install -q -r requirements.txt
-      - run: npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code && claude --version
-      - run: python bot.py $BOT_TOURNAMENTS --limit "$BOT_LIMIT" --submit
+      - run: npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.1.358 && claude --version
+      - run: timeout "$((BOT_STAY + 50))m" python bot.py $BOT_TOURNAMENTS --limit "$BOT_LIMIT" --stay "$BOT_STAY" --submit

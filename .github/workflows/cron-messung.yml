@@ -1,0 +1,12 @@
+name: Takt messen
+# Misst, wie oft GitHub einen 20-Minuten-Takt in diesem Repo wirklich startet. Nach dem 25.12.2026 löschen.
+on:
+  schedule:
+    - cron: "7,27,47 * 24-25 12 *"
+permissions: {}
+jobs:
+  takt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: date -u

@@ -274,3 +274,25 @@ def test_claude_call_hides_secrets_and_reads_structured_output(tmp_path, monkeyp
     monkeypatch.setenv("METACULUS_TOKEN", "geheim")
     answer = bot.ask_claude("hallo", {}, 20)
     assert answer == {"token": None, "files": [], "prompt": "hallo"}
+
+
+def test_stay_checks_again_and_survives_an_outage(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(bot.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(bot.time, "sleep", lambda seconds: now.__setitem__(0, now[0] + seconds))
+    calls = []
+
+    def check():
+        calls.append(now[0])
+        if len(calls) == 2:
+            raise ConnectionError("Metaculus antwortet nicht")
+        return 0
+
+    assert bot.stay_and_run(check, 40 * 60) == 1
+    assert calls == [0, 600, 1200, 1800, 2400]
+
+
+def test_without_stay_there_is_one_check():
+    calls = []
+    assert bot.stay_and_run(lambda: calls.append(1) or 0, 0) == 0
+    assert len(calls) == 1
