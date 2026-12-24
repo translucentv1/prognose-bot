@@ -22,7 +22,7 @@ permissions:
 jobs:
   forecast:
     runs-on: ubuntu-latest
-    timeout-minutes: 340
+    timeout-minutes: 55
     env:
       BOT_TOURNAMENTS: ${{ inputs.tournaments || 'minibench' }}
       BOT_LIMIT: ${{ inputs.limit || '15' }}
@@ -50,7 +50,7 @@ jobs:
           cache: pip
       - run: pip install -q -r requirements.txt
       - run: npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.1.358 && claude --version
-      - run: python messen.py
+      - run: python vergleich.py "${{ inputs.tournaments }}"
       # GitHub hat geplante Starts in diesem Repo stundenlang nicht ausgeführt, deshalb die eigene Kette.
       # Einen Lauf von Hand abbrechen beendet sie. Nach einem Fehler wartet sie, statt sofort neu zu starten.
       - name: Nachfolger starten
