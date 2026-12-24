@@ -52,11 +52,12 @@ def eine(f):
     if MODUS == "tief":  # nur ein Durchgang mit mehr Denkaufwand
         ruf("tief0", prompt, "xhigh")
         return
-    if MODUS == "b":  # drei normale und ein tiefer Durchgang
-        with ThreadPoolExecutor(4) as pool:
+    if MODUS == "b":  # drei normale, ein sparsamer und ein tiefer Durchgang
+        with ThreadPoolExecutor(5) as pool:
             for i in range(3):
                 pool.submit(ruf, f"opus{i}", prompt, "high")
             pool.submit(ruf, "tief0", prompt, "xhigh")
+            pool.submit(ruf, "mittel0", prompt, "medium")
         return
     with ThreadPoolExecutor(4) as pool:
         jobs = [pool.submit(ruf, f"opus{i}", prompt, "high") for i in range(3)] + [pool.submit(ruf, "mittel0", prompt, "medium")]
