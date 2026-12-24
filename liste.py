@@ -1,27 +1,17 @@
-"""Sucht offene Fragen, bei denen die Metaculus-API die Gemeinschaftsprognose mitliefert. Sendet nichts."""
-import collections, json, os, time, requests
+"""Sucht gut gehandelte, bald endende Ja/Nein-Fragen bei Manifold als Vergleichsmaßstab. Sendet nichts."""
+import json, time, requests
 
-H = {"Authorization": "Token " + os.environ["METACULUS_TOKEN"]}
-seen, count = set(), collections.Counter()
-for page in range(40):
-    r = requests.get("https://www.metaculus.com/api/posts/", headers=H, timeout=60, params=dict(
-        statuses="open", with_cp="true", forecast_type="binary", order_by="-forecasts_count", limit=100, offset=page * 100))
-    if not r.ok:
-        print("OUT fehler", r.status_code, r.text[:200]); time.sleep(20); continue
-    posts = r.json().get("results", [])
-    if not posts:
-        break
-    for x in posts:
-        q = x.get("question") or {}
-        count[q.get("type")] += 1
-        agg = (q.get("aggregations") or {}).get("recency_weighted") or {}
-        latest = agg.get("latest") or {}
-        if x["id"] in seen or not latest.get("centers"):
-            continue
-        seen.add(x["id"])
-        pr = x.get("projects") or {}
-        tn = [t.get("slug") or t.get("name") for k in ("tournament", "question_series") for t in pr.get(k) or []]
-        print("OUT " + json.dumps(dict(post=x["id"], q=q["id"], t=x["title"], n=x.get("nr_forecasters"), cp=latest["centers"], turnier=tn,
-              prob=(pr.get("default_project") or {}).get("slug"), zu=q.get("scheduled_close_time"), aufl=q.get("scheduled_resolve_time")), ensure_ascii=False))
-    time.sleep(3)
-print("OUT gezaehlt", dict(count), "seiten", page + 1, "mit Prognose", len(seen))
+gefunden = {}
+for f in ("closing-week", "closing-month", "closing-90-days"):
+    for s in ("liquidity", "24-hour-vol", "most-popular"):
+        r = requests.get("https://api.manifold.markets/v0/search-markets", timeout=60,
+                         params=dict(term="", sort=s, filter=f, contractType="BINARY", limit=300))
+        if not r.ok:
+            print("OUT fehler", r.status_code, r.text[:200]); continue
+        for m in r.json():
+            if m.get("uniqueBettorCount", 0) >= 20 and 0.02 <= m.get("probability", 0) <= 0.98 and not m.get("isResolved"):
+                gefunden[m["id"]] = m
+        time.sleep(1)
+for m in sorted(gefunden.values(), key=lambda m: m["closeTime"]):
+    print("OUT " + json.dumps([m["id"], time.strftime("%m-%d", time.gmtime(m["closeTime"] / 1000)), m["uniqueBettorCount"],
+                               round(m["probability"], 3), round(m.get("volume", 0)), m["question"]], ensure_ascii=False))
