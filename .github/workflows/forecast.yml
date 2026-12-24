@@ -1,75 +1,30 @@
 name: Prognosen
+# Nur dieser Branch: Vergleich mit der Gemeinschaftsprognose, sendet nichts. Wird nicht übernommen.
 on:
-  schedule:
-    # Nur die MiniBench-Runde ab 28.12.2026 (UTC). duy hat genau eine Runde freigegeben.
-    - cron: "7,27,47 * 28-31 12 *"
-    - cron: "7,27,47 * 1-3 1 *"
   workflow_dispatch:
     inputs:
       tournaments:
-        description: Turniere für diesen Lauf
-        default: bot-testing-area
-      limit:
-        description: Höchstzahl der Fragen
-        default: "4"
-      stay:
-        description: Minuten, die der Lauf auf neue Fragen wartet
-        default: "0"
-      chain_until:
-        description: Bis zu diesem Zeitpunkt (UTC, ISO) startet jeder Lauf seinen Nachfolger. Leer = nur ein Lauf
-        default: ""
+        description: Skript, das laufen soll
+        default: liste.py
 concurrency:
-  group: forecast
+  group: gemeinschaft
 permissions:
   contents: read
-  actions: write # nur, damit ein Lauf seinen Nachfolger starten kann
 jobs:
-  forecast:
+  vergleich:
     runs-on: ubuntu-latest
-    timeout-minutes: 340
-    env:
-      BOT_TOURNAMENTS: ${{ inputs.tournaments || 'minibench' }}
-      BOT_LIMIT: ${{ inputs.limit || '15' }}
+    timeout-minutes: 90
     steps:
-      - name: Ende der freigegebenen Runde prüfen
-        if: github.event_name == 'schedule'
-        run: '[[ "$(date -u +%F)" < "2027-01-04" ]]'
-      # Private Repos haben nur rund 2.000 Gratis-Minuten im Monat, öffentliche unbegrenzt. Nur dort
-      # wartet ein geplanter Lauf viereinhalb Stunden auf neue Fragen, sonst sieht er einmal nach.
-      - name: Wartezeit festlegen
-        env:
-          GH_TOKEN: ${{ github.token }}
-          STAY: ${{ inputs.stay }}
-        run: |
-          if [[ -z "$STAY" ]]; then
-            private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private || echo true)
-            [[ "$private" == "false" ]] && STAY=270 || STAY=0
-          fi
-          echo "BOT_STAY=$STAY" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
           cache: pip
       - run: pip install -q --require-hashes -r requirements.txt
-      - run: npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.1.358 && claude --version
-      # Die Schlüssel sieht nur dieser Schritt, nicht die Installation fremder Pakete.
-      - name: Prognosen
-        env:
+      - if: inputs.tournaments == 'vergleich_cp.py'
+        run: npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.1.358 && claude --version
+      - env:
+          SKRIPT: ${{ inputs.tournaments }}
           METACULUS_TOKEN: ${{ secrets.PROGNOSEBOT }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDEAUTH }}
-        run: timeout "$((BOT_STAY + 50))m" python bot.py $BOT_TOURNAMENTS --limit "$BOT_LIMIT" --stay "$BOT_STAY" --submit
-      # GitHub hat geplante Starts in diesem Repo stundenlang nicht ausgeführt, deshalb die eigene Kette.
-      # Einen Lauf von Hand abbrechen beendet sie. Nach einem Fehler wartet sie, statt sofort neu zu starten.
-      - name: Nachfolger starten
-        if: ${{ !cancelled() && inputs.chain_until != '' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          UNTIL: ${{ inputs.chain_until }}
-          STATUS: ${{ job.status }}
-        run: |
-          [[ "$STATUS" == "success" ]] || sleep 300
-          if (( $(date +%s) < $(date -d "$UNTIL" +%s) )); then
-            gh workflow run forecast.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
-              -f tournaments="$BOT_TOURNAMENTS" -f limit="$BOT_LIMIT" -f stay="$BOT_STAY" -f chain_until="$UNTIL"
-          fi
+        run: python "$SKRIPT"
