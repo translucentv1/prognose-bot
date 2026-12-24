@@ -105,6 +105,27 @@ def test_forecast_outside_the_range(cdf_size, bounds, open_bounds, side):
         assert cdf[0] == 0 and cdf[-1] == 1
 
 
+@pytest.mark.parametrize("values", [
+    [1.5, 2, 3, 5, 10, 20, 40, 80, 150, 300, 600, 1200, 2500, 5000, 10000],
+    [1e6 - v for v in (900, 800, 700, 600, 500, 400, 300, 200, 100, 80, 60, 40, 20, 10, 5)],
+])
+def test_valid_values_near_closed_bounds_are_kept(values):
+    question = NumericQuestion(
+        id_of_question=16, lower_bound=1, upper_bound=1_000_000, open_lower_bound=False,
+        open_upper_bound=False, zero_point=0, **BASE,
+    )
+    assert bot.fit_to_range(values, question) == values
+    partly = [-5, 0, 1] + values[3:-2] + [2e6, 3e6]
+    fitted = bot.fit_to_range(partly, question)
+    assert fitted[3:-2] == values[3:-2]
+    assert all(a < b for a, b in zip(fitted, fitted[1:]))
+    assert fitted[0] >= 1 and fitted[-1] <= 1_000_000
+    for run in (values, partly):
+        cdf = bot.combine_numeric([run], [1], question)
+        assert cdf[0] == 0 and cdf[-1] == 1
+        assert all(b - a >= 5e-05 for a, b in zip(cdf, cdf[1:]))
+
+
 @pytest.mark.parametrize("question,answer", [
     (BINARY, {"probability_yes": 70}), (BINARY, {}),
     (CHOICE, {"probabilities": [0.5, 0.5]}), (CHOICE, {"probabilities": [1, 1, 1]}),
@@ -175,6 +196,20 @@ def test_used_up_limit_ends_the_run():
 
     assert bot.run(client, ["t"], 5, True, ask) == 1
     assert len(calls) == bot.DRAFTS and client.sent == {}
+
+
+@pytest.mark.parametrize("message", ["You've hit your limit", "Usage Limit reached"])
+def test_limit_is_recognised(message):
+    assert isinstance(bot.model_error(message), bot.LimitError)
+    assert not isinstance(bot.model_error("overloaded"), bot.LimitError)
+
+
+def test_no_new_question_when_time_is_nearly_up(monkeypatch):
+    clock = iter([0, 0, bot.START_BUDGET + 1])
+    monkeypatch.setattr(bot.time, "monotonic", lambda: next(clock))
+    client = FakeClient([BINARY, CHOICE])
+    assert bot.run(client, ["t"], 5, True, fake_ask(BINARY)) == 0
+    assert list(client.sent) == [11]
 
 
 def test_long_open_questions_wait_for_their_last_day():
