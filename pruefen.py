@@ -1,7 +1,7 @@
 import bot, time
 c = bot.MetaculusClient()
 qs = {q.id_of_post: q for q in c.get_all_open_questions_from_tournament("bot-testing-area")}
-for i in (47238, 47237, 46223, 47236):
+for i in (47237,):
     q = qs[i]; t = time.time()
     try:
         r, k = bot.forecast(q); bot.submit(c, q, r, k)

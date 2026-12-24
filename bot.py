@@ -1,7 +1,7 @@
 """Prognose-Bot für die Metaculus-Turniere (FutureEval und Market Pulse).
 
-Je Frage: mehrere unabhängige Agenten, die selbst recherchieren und schätzen, dann ein Prüfer,
-der ihre Entwürfe kontrolliert. Der Code verrechnet alles und sendet Prognose und Begründung.
+Je Frage recherchiert und schätzt ein Agent. Mit BOT_DRAFTS > 1 arbeiten mehrere unabhängig,
+ein Prüfer kontrolliert sie, und der Code verrechnet alles. Dann gehen Prognose und Begründung raus.
 Ohne --submit wird nichts gesendet.
 """
 
@@ -31,7 +31,8 @@ from forecasting_tools.helpers.metaculus_client import MetaculusClient
 
 MODEL = os.getenv("BOT_MODEL", "claude-opus-5-6")
 EFFORT = os.getenv("BOT_EFFORT", "high")
-DRAFTS = int(os.getenv("BOT_DRAFTS", "3"))
+# Ab zwei Entwürfen kommt ein Prüfer dazu. Vier Aufrufe kosten rund viermal so viel Kontingent.
+DRAFTS = int(os.getenv("BOT_DRAFTS", "1"))
 WEB_TOOLS = "WebSearch,WebFetch"
 PERCENTILES = [0.01, 0.025, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.975, 0.99]
 MAX_OUTCOMES = 41
@@ -67,6 +68,7 @@ def ask_claude(prompt: str, schema: dict, timeout: int = 1200) -> dict:
         answer = json.loads(done.stdout)
     except json.JSONDecodeError as error:
         raise ModelError(f"Keine lesbare Antwort: {done.stderr[-300:]}") from error
+    print(f"  Verbrauch: {answer.get('total_cost_usd') or 0:.2f} $ (zu API-Preisen)")
     result = answer.get("structured_output")
     if answer.get("is_error") or not isinstance(result, dict):
         message = str(answer.get("result"))[:300]
@@ -270,12 +272,13 @@ def forecast(question: MetaculusQuestion, ask=ask_claude):
         raise errors[0]
 
     runs, weights = drafts, [1.0] * len(drafts)
-    try:
-        review = attempt(review_prompt(question, [answer for _, answer in drafts]))
-        # Der Prüfer hat alle Entwürfe gesehen und zählt so viel wie sie zusammen.
-        runs, weights = drafts + [review], weights + [float(len(drafts))]
-    except ModelError as error:
-        print(f"  Prüfer ausgefallen: {error}", file=sys.stderr)
+    if DRAFTS > 1:
+        try:
+            review = attempt(review_prompt(question, [answer for _, answer in drafts]))
+            # Der Prüfer hat alle Entwürfe gesehen und zählt so viel wie sie zusammen.
+            runs, weights = drafts + [review], weights + [float(len(drafts))]
+        except ModelError as error:
+            print(f"  Prüfer ausgefallen: {error}", file=sys.stderr)
 
     values = [value for value, _ in runs]
     if isinstance(question, BinaryQuestion):
