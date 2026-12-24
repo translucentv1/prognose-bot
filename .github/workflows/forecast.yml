@@ -15,10 +15,14 @@ on:
       stay:
         description: Minuten, die der Lauf auf neue Fragen wartet
         default: "0"
+      chain_until:
+        description: Bis zu diesem Zeitpunkt (UTC, ISO) startet jeder Lauf seinen Nachfolger. Leer = nur ein Lauf
+        default: ""
 concurrency:
   group: forecast
 permissions:
   contents: read
+  actions: write # nur, damit ein Lauf seinen Nachfolger starten kann
 jobs:
   forecast:
     runs-on: ubuntu-latest
@@ -52,3 +56,17 @@ jobs:
       - run: pip install -q -r requirements.txt
       - run: npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.1.358 && claude --version
       - run: timeout "$((BOT_STAY + 50))m" python bot.py $BOT_TOURNAMENTS --limit "$BOT_LIMIT" --stay "$BOT_STAY" --submit
+      # GitHub hat geplante Starts in diesem Repo stundenlang nicht ausgeführt, deshalb die eigene Kette.
+      # Einen Lauf von Hand abbrechen beendet sie. Nach einem Fehler wartet sie, statt sofort neu zu starten.
+      - name: Nachfolger starten
+        if: ${{ !cancelled() && inputs.chain_until != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UNTIL: ${{ inputs.chain_until }}
+          FAILED: ${{ failure() }}
+        run: |
+          [[ "$FAILED" == "true" ]] && sleep 300
+          if (( $(date +%s) < $(date -d "$UNTIL" +%s) )); then
+            gh workflow run forecast.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+              -f tournaments="$BOT_TOURNAMENTS" -f limit="$BOT_LIMIT" -f stay="$BOT_STAY" -f chain_until="$UNTIL"
+          fi
