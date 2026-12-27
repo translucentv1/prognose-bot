@@ -266,7 +266,7 @@ def test_claude_call_hides_secrets_and_reads_structured_output(tmp_path, monkeyp
     script = tmp_path / "claude"
     script.write_text(
         f"#!{sys.executable}\nimport json,os,sys\n"
-        "print(json.dumps({'is_error': False, 'structured_output': {'token': "
+        "print(json.dumps({'type': 'result', 'is_error': False, 'structured_output': {'token': "
         "os.getenv('METACULUS_TOKEN'), 'files': os.listdir('.'), 'prompt': sys.stdin.read()}}))\n"
     )
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
@@ -296,3 +296,26 @@ def test_without_stay_there_is_one_check():
     calls = []
     assert bot.stay_and_run(lambda: calls.append(1) or 0, 0) == 0
     assert len(calls) == 1
+
+
+def test_research_is_counted_without_showing_contents(capsys):
+    def use(number, name):
+        return {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": number, "name": name}]}}
+
+    def result(number, error=False):
+        block = {"type": "tool_result", "tool_use_id": number, "is_error": error, "content": "geheimer Inhalt"}
+        return {"type": "user", "message": {"content": [block]}}
+
+    events = [
+        {"type": "system"}, use("1", "WebSearch"), result("1"), use("2", "WebFetch"), result("2", error=True),
+        use("3", "WebFetch"), result("3"), use("4", "StructuredOutput"), result("4"),
+        {"type": "user", "message": {"content": "nur Text"}}, {"type": "result", "structured_output": {}},
+    ]
+    answer, opened, failed = bot.read_stream("\n".join(["keine Zeile JSON", *map(json.dumps, events)]))
+    assert answer["type"] == "result"
+    assert (opened["WebSearch"], opened["WebFetch"], opened.total(), failed) == (1, 1, 2, 1)
+    assert "geheim" not in capsys.readouterr().out
+
+
+def test_broken_off_call_has_no_answer():
+    assert bot.read_stream('{"type": "system"}\n{"type": "assi')[0] is None
