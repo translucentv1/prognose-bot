@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 340
     env:
-      BOT_TOURNAMENTS: ${{ inputs.tournaments || 'minibench' }}
+      BOT_TOURNAMENTS: bot-testing-area
       BOT_LIMIT: ${{ inputs.limit || '15' }}
       BOT_ANY_TIME: ${{ inputs.any_time || 'false' }}
     steps:

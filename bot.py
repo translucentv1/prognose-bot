@@ -405,14 +405,14 @@ def pending(client, tournaments: list[str], any_time: bool = False) -> list[Meta
     found = {}
     for tournament in tournaments:
         for question in client.get_all_open_questions_from_tournament(tournament):
-            if question.already_forecasted:
-                continue
             if not isinstance(question, supported):
                 print(f"  Fragetyp nicht unterstützt: {question.page_url}", file=sys.stderr)
             elif any_time or question.close_time is None or _aware(question.close_time) - now <= FORECAST_WINDOW:
                 found[question.id_of_question] = question
     latest = datetime.max.replace(tzinfo=timezone.utc)
-    return sorted(found.values(), key=lambda q: _aware(q.close_time) or latest)
+    order = sorted(found.values(), key=lambda q: _aware(q.close_time) or latest)
+    dates = [q for q in order if isinstance(q, DateQuestion)][:1]
+    return dates + [q for q in order if type(q) is NumericQuestion][:1]
 
 
 def _aware(moment: datetime | None) -> datetime | None:
