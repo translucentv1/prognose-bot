@@ -35,6 +35,8 @@ jobs:
       BOT_TOURNAMENTS: ${{ inputs.tournaments || 'minibench' }}
       BOT_LIMIT: ${{ inputs.limit || '15' }}
       BOT_ANY_TIME: ${{ inputs.any_time || 'false' }}
+      # Ein geplanter Start verdrängt einen wartenden Nachfolger, deshalb führt er die Kette der Runde weiter.
+      CHAIN_UNTIL: ${{ github.event_name == 'schedule' && '2026-12-31T06:00:00Z' || inputs.chain_until }}
     steps:
       - name: Ende der freigegebenen Runde prüfen
         if: github.event_name == 'schedule'
@@ -67,10 +69,10 @@ jobs:
       # GitHub hat geplante Starts in diesem Repo stundenlang nicht ausgeführt, deshalb die eigene Kette.
       # Einen Lauf von Hand abbrechen beendet sie. Nach einem Fehler wartet sie, statt sofort neu zu starten.
       - name: Nachfolger starten
-        if: ${{ !cancelled() && inputs.chain_until != '' }}
+        if: ${{ !cancelled() && env.CHAIN_UNTIL != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
-          UNTIL: ${{ inputs.chain_until }}
+          UNTIL: ${{ env.CHAIN_UNTIL }}
           STATUS: ${{ job.status }}
         run: |
           [[ "$STATUS" == "success" ]] || sleep 300
