@@ -54,8 +54,9 @@ def frage(q):
 
 f = ApiFilter(allowed_statuses=["closed"], allowed_tournaments=["minibench"], group_question_mode="exclude")
 qs = asyncio.run(client.get_questions_matching_filter(f, num_questions=100, error_if_question_target_missed=False))
+FERTIG = [47587, 47591, 47592, 47594, 47595, 47596, 47597, 47599, 47600, 47601, 47603, 47605, 47607, 47608, 47609, 47610, 47614, 47616, 47618, 47620, 47623, 47624, 47626, 47629, 47630, 47635, 47636, 47639, 47640, 47642, 47644, 47646]
 grenze = datetime.now(timezone.utc) + timedelta(hours=18)
-qs = [q for q in qs if q.scheduled_resolution_time and bot._aware(q.scheduled_resolution_time) > grenze]
+qs = [q for q in qs if q.id_of_question not in FERTIG and q.scheduled_resolution_time and bot._aware(q.scheduled_resolution_time) > grenze]
 qs.sort(key=lambda q: random.Random(q.id_of_question).random())
 out(gesamt=len(qs), fragen=[q.id_of_question for q in qs], spaeteste=max(bot._aware(q.scheduled_resolution_time) for q in qs) if qs else None)
 with ThreadPoolExecutor(4) as pool:
