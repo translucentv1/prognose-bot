@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import bot
 from forecasting_tools.helpers.metaculus_client import ApiFilter, MetaculusClient
 
-STUFEN = {"mittel": "medium", "hoch": "high", "tief": "xhigh"}
+STUFEN = {"mittel": "medium", "hoch": "high"}  # "tief" kostet das Doppelte und passt nicht ins Wochenlimit
 von, bis = int(sys.argv[1]), int(sys.argv[2])
 
 
@@ -58,5 +58,5 @@ grenze = datetime.now(timezone.utc) + timedelta(hours=18)
 qs = [q for q in qs if q.scheduled_resolution_time and bot._aware(q.scheduled_resolution_time) > grenze]
 qs.sort(key=lambda q: random.Random(q.id_of_question).random())
 out(gesamt=len(qs), fragen=[q.id_of_question for q in qs], spaeteste=max(bot._aware(q.scheduled_resolution_time) for q in qs) if qs else None)
-with ThreadPoolExecutor(2) as pool:
+with ThreadPoolExecutor(4) as pool:
     list(pool.map(frage, qs[von:bis]))
